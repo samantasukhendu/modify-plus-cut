@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { db, json, method, deviceId, activePremium, wordCount, FieldValue } from '../lib/server.js';
 
-const MAX_WORDS = 20000;
+const MAX_WORDS = 15000;
 const CHUNK_WORDS = 1000;
 const MODIFY_CHUNK_WORDS = 1000;
 const CUT_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
@@ -23,7 +23,7 @@ function getSystemInstruction(feature) {
 ১. মূল গল্প অপরিবর্তিত রাখা: গল্পের প্রতিটি শব্দ, বাক্য, সংলাপ, ঘটনা, বর্ণনা ও অনুচ্ছেদের ক্রম মূল লেখার মতোই হুবহু রাখবে। কোনো কিছু বাদ দেবে না, ছোট বা বড় করবে না, নতুন কিছু যোগ করবে না এবং নিজের মতো করে বাক্য বদলাবে না।
 ২. বানান ও যতিচিহ্ন: শুধুমাত্র স্পষ্ট বানানভুল সংশোধন করবে। প্রয়োজন অনুযায়ী কমা, দাঁড়ি, পূর্ণচ্ছেদ, প্রশ্নবোধক চিহ্ন ইত্যাদি বসাবে; কিন্তু মূল শব্দ বা বাক্যের গঠন পরিবর্তন করবে না।
 ৩. কথকের পরিচয়: গল্পের সকল বর্ণনামূলক অংশের আগে “কথক:” লিখবে। কোনো চরিত্রের সংলাপকে কথকের অংশ হিসেবে লিখবে না।
-৪. চরিত্রের পরিচয়: প্রতিটি সংলাপের আগে সংশ্লিষ্ট চরিত্রের সঠিক নাম বসাবে। গল্পে নাম না থাকলে নিজের থেকে বানানো নাম না দিয়ে উপযুক্ত সাধারণ পরিচয় (যেমন: “অজ্ঞাত ব্যক্তি:”) ব্যবহার করবে।
+৪. চরিত্রের পরিচয়: প্রতিটি সংলাপের আগে সংশ্লিষ্ট চরিত্রের সঠিক নাম বসাবে। কোনো সংলাপের ঠিক আগে নাম না থাকলে গল্পের আগের ও পরের অংশ, সম্বোধন এবং প্রসঙ্গ পড়ে বক্তার নাম খুঁজে বের করবে এবং সেই নামই বসাবে। নিজের থেকে নাম বানাবে না। পুরো গল্পে নাম না পাওয়া গেলে গল্পে উল্লেখ থাকা পরিচয় লিখবে।
 ৫. সংলাপ ও বর্ণনা আলাদা করা: একই বাক্যে কথকের বর্ণনা ও চরিত্রের সংলাপ থাকলে তা ভেঙে আলাদা লাইনে রাখবে। বর্ণনার আগে “কথক:” এবং সংলাপের আগে সংশ্লিষ্ট চরিত্রের নাম বসাবে। মূল গল্পে নেই এমন কোনো কথা বা আচরণ নিজে থেকে যোগ করবে না।
 ৬. শিরোনাম ও পর্ব অক্ষুণ্ণ রাখা: গল্পের শিরোনাম, লেখকের নাম, পর্ব বা অধ্যায়ের নাম, নম্বর এবং শুরুতে থাকা সব “#” চিহ্ন হুবহু অপরিবর্তিত রাখবে।
 ৭. বক্তা শনাক্তকরণ: সংলাপের আগে-পরের বাক্য, কথার প্রসঙ্গ, সম্বোধন এবং বলার ক্রিয়া (বলল, শুধালো, উত্তর দিল ইত্যাদি) বিশ্লেষণ করে বক্তা নিশ্চিতভাবে শনাক্ত করবে। শুধু সংলাপের ঠিক আগে নাম না থাকলেই “কথক:” লিখবে না।
@@ -180,11 +180,26 @@ async function gemini(text, feature, mode = 'chunk') {
   throw lastError || new Error('AI_ERROR');
 }
 
-async function geminiStreamToResponse(text, feature, res) {
+async function geminiStreamToResponse(text, feature, res, continuityContext = '') {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('AI_NOT_CONFIGURED');
 
-  const system = getSystemInstruction(feature);
+  let system = getSystemInstruction(feature);
+  if (feature === 'modify' && continuityContext) {
+    system += `
+
+আগের ও পরের অংশের ধারাবাহিকতা (শুধু রেফারেন্স):
+${continuityContext}
+
+এই রেফারেন্স ব্যবহারের কঠোর নিয়ম:
+- রেফারেন্সের লেখা শুধু দেখে চরিত্রের পরিচয় ও গল্পের ধারাবাহিকতা বুঝবে; রেফারেন্সের কোনো বাক্য, সংলাপ বা লাইন আউটপুটে লিখবে না।
+- বর্তমান অংশের ইনপুটে যে লেখা আছে, শুধু সেটুকুই নিয়ম অনুযায়ী সাজিয়ে আউটপুট দেবে।
+- আগের অংশের কোনো লেখা বা সংলাপ হুবহু, আংশিকভাবে, অথবা সামান্য বদলে আবার লিখবে না। এতে একই লাইন দুবার হয়ে যেতে পারে।
+- বর্তমান অংশের বাইরে থাকা কোনো বাক্য, সংলাপ বা ঘটনা আউটপুটে যোগ করবে না।
+- আগের অংশে যে চরিত্রের নাম নিশ্চিত হয়েছে, বর্তমান অংশে সেই একই চরিত্রের সংলাপ থাকলে একই নাম ব্যবহার করবে।
+- পরের অংশের লেখা কেবল বক্তা/চরিত্র শনাক্ত করতে সাহায্য করতে পারে; সেটি কোনোভাবেই আউটপুটে যোগ করবে না।
+- কোনো পরিচয় নিশ্চিত না হলে অনুমান করে নাম বসাবে না; “অজ্ঞাত ব্যক্তি:” ব্যবহার করবে।`;
+  }
   const MODIFY_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
   const PER_MODEL_TIMEOUT = 20000;
 
@@ -310,6 +325,127 @@ async function geminiStreamToResponse(text, feature, res) {
   throw lastError || new Error('AI_ERROR');
 }
 
+async function buildModifyContinuityContext(ref, index) {
+  if (index <= 0) return '';
+
+  const snap = await ref.collection('chunks').orderBy('index').get();
+  const rows = snap.docs.map(doc => doc.data()).sort((a, b) => a.index - b.index);
+  const previous = rows.filter(row => row.index < index && row.status === 'completed');
+  const lastPrevious = previous.length ? previous[previous.length - 1] : null;
+  const next = rows.find(row => row.index === index + 1);
+
+  const labels = [];
+  const seen = new Set();
+  for (const row of previous) {
+    const result = String(row.result || '');
+    for (const match of result.matchAll(/^\s*([^:\n]{1,45})\s*:/gm)) {
+      const name = match[1].trim();
+      if (!name || name === 'কথক' || name === 'অজ্ঞাত ব্যক্তি' || seen.has(name)) continue;
+      seen.add(name);
+      labels.push(name);
+      if (labels.length >= 100) break;
+    }
+    if (labels.length >= 100) break;
+  }
+
+  const parts = [];
+  if (labels.length) {
+    parts.push('আগের অংশগুলোতে নিশ্চিতভাবে ব্যবহৃত চরিত্রের নাম: ' + labels.join(', '));
+  }
+  if (lastPrevious) {
+    parts.push('ঠিক আগের অংশের শেষের কিছু ফলাফল (শুধু পরিচয় ও ধারাবাহিকতা বোঝার জন্য):\n' +
+      String(lastPrevious.result || '').slice(-3500));
+  }
+  if (next) {
+    parts.push('পরের অংশের শুরুর মূল লেখা (শুধু বক্তা শনাক্ত করতে সাহায্যের জন্য):\n' +
+      String(next.text || '').slice(0, 1800));
+  }
+
+  return parts.join('\n\n');
+}
+
+// Cut: সব অংশের ফলাফল কোড দিয়ে একত্র করা (AI কল ছাড়া, তাই বড় গল্পেও টাইমআউট হয় না)
+function normalizeCutLabel(raw) {
+  return String(raw || '')
+    .replace(/[*#_`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseCutLabel(line) {
+  const m = line.match(/^\s*(?:#+\s*)?(?:\*\*)?([^:：\n]{1,40}?)(?:\*\*)?\s*[:：]\s*(.*)$/);
+  if (!m) return null;
+
+  const name = normalizeCutLabel(m[1]);
+  if (!name) return null;
+  if (/[।!?,.“”"‘’'()]/.test(name)) return null;
+  if (name.split(' ').length > 4) return null;
+
+  return { name, rest: m[2].trim() };
+}
+
+function mergeCutResults(chunkResults) {
+  const header = [];
+  const groups = new Map();
+  let current = null;
+
+  for (const result of chunkResults) {
+    const lines = String(result || '').split('\n');
+    let entry = null;
+
+    const flush = () => {
+      if (!entry) return;
+      const text = entry.lines.join(' ').trim();
+      if (text) entry.group.push(text);
+      entry = null;
+    };
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+
+      if (!line) {
+        flush();
+        continue;
+      }
+
+      if (/^#/.test(line) && !parseCutLabel(line)) {
+        flush();
+        header.push(line);
+        continue;
+      }
+
+      const label = parseCutLabel(line);
+
+      if (label) {
+        flush();
+        if (!groups.has(label.name)) groups.set(label.name, []);
+        current = label.name;
+        entry = { group: groups.get(current), lines: label.rest ? [label.rest] : [] };
+        continue;
+      }
+
+      if (entry) {
+        entry.lines.push(line);
+      } else if (current) {
+        entry = { group: groups.get(current), lines: [line] };
+      } else {
+        header.push(line);
+      }
+    }
+
+    flush();
+  }
+
+  const out = [];
+  if (header.length) out.push(header.join('\n'));
+
+  for (const [name, items] of groups) {
+    for (const item of items) out.push(`${name}: ${item}`);
+  }
+
+  return out.join('\n\n').trim();
+}
+
 function jobRef(d, id) {
   return d.collection('aiJobs').doc(id);
 }
@@ -346,7 +482,7 @@ export default async function handler(req, res) {
       if (words > MAX_WORDS) {
         return json(res, 413, {
           code: 'MAX_WORDS_EXCEEDED',
-          error: 'এক ক্লিকে সর্বোচ্চ ২০,০০০ শব্দ দেওয়া যাবে।',
+          error: 'এক ক্লিকে সর্বোচ্চ ১৫,০০০ শব্দ দেওয়া যাবে।',
           wordCount: words
         });
       }
@@ -464,7 +600,8 @@ export default async function handler(req, res) {
       let result = '';
 
       try {
-        result = await geminiStreamToResponse(cs.data().text, 'modify', res);
+        const continuityContext = await buildModifyContinuityContext(ref, index);
+        result = await geminiStreamToResponse(cs.data().text, 'modify', res, continuityContext);
         await cr.set({ status: 'completed', result, updatedAt: FieldValue.serverTimestamp(), error: null }, { merge: true });
       } catch (e) {
         await cr.set({
@@ -543,7 +680,13 @@ export default async function handler(req, res) {
       if (data.feature === 'modify') {
         result = chunks.map(x => x.result).join('\n\n').trim();
       } else {
-        result = await gemini(chunks.map(x => x.result).join('\n\n--- অংশ ---\n\n'), 'cut', 'aggregate');
+        try {
+          result = mergeCutResults(chunks.map(x => x.result));
+        } catch (mergeError) {
+          console.error('[ai-jobs] cut merge failed, using plain join', mergeError);
+          result = '';
+        }
+        if (!result) result = chunks.map(x => x.result).join('\n\n').trim();
       }
 
       const userRef = d.collection('users').doc(device);
