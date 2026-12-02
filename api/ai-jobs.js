@@ -378,16 +378,52 @@ function parseCutLabel(line) {
 
   const name = normalizeCutLabel(m[1]);
   if (!name) return null;
-  if (/[।!?,.“”"‘’'()]/.test(name)) return null;
+  if (/[।!?,.“”"‘’']/.test(name)) return null;
   if (name.split(' ').length > 4) return null;
 
   return { name, rest: m[2].trim() };
+}
+
+// একই চরিত্রের ভিন্ন লেখা মেলানো: "আয়েশা (ফোনে)" -> "আয়েশা", "ফারহান" -> "ফারহান খান"
+// শুধু তখনই মেলায় যখন মূল নামটি সত্যিই আছে এবং মিলটি একটিমাত্র নামের সঙ্গে
+function buildCutCanon(known) {
+  const names = [...known];
+  const map = new Map();
+  const skip = new Set(['কথক', 'অজ্ঞাত ব্যক্তি']);
+
+  for (const n of names) {
+    let t = n;
+    if (!skip.has(n)) {
+      const base = n.replace(/\s*[(（][^)）]*[)）]\s*$/, '').trim();
+      if (base && base !== n && known.has(base)) t = base;
+
+      const words = t.split(' ');
+      const longer = names.filter(o =>
+        o !== t && !skip.has(o) && !/[(（]/.test(o) &&
+        o.split(' ').length > words.length &&
+        o.split(' ').slice(0, words.length).join(' ') === t
+      );
+      if (longer.length === 1) t = longer[0];
+    }
+    map.set(n, t);
+  }
+
+  return map;
 }
 
 function mergeCutResults(chunkResults) {
   const header = [];
   const groups = new Map();
   let current = null;
+
+  const known = new Set();
+  for (const result of chunkResults) {
+    for (const raw of String(result || '').split('\n')) {
+      const lb = parseCutLabel(raw.trim());
+      if (lb) known.add(lb.name);
+    }
+  }
+  const canon = buildCutCanon(known);
 
   for (const result of chunkResults) {
     const lines = String(result || '').split('\n');
@@ -418,6 +454,7 @@ function mergeCutResults(chunkResults) {
 
       if (label) {
         flush();
+        label.name = canon.get(label.name) || label.name;
         if (!groups.has(label.name)) groups.set(label.name, []);
         current = label.name;
         entry = { group: groups.get(current), lines: label.rest ? [label.rest] : [] };
