@@ -167,10 +167,18 @@ async function gemini(text, feature, mode = 'chunk') {
         throw new Error('AI_INCOMPLETE');
       }
 
+      if (feature === 'cut' && mode === 'chunk') {
+        const problem = validateCutChunk(text, out);
+        if (problem) {
+          console.warn(`[ai-jobs] cut chunk check failed (${problem}) on ${model}`);
+          throw new Error('AI_MISSING_CONTENT');
+        }
+      }
+
       return out;
     } catch (e) {
       lastError = e.name === 'AbortError' ? new Error('AI_TIMEOUT') : e;
-      if (!canTryNextModel(lastError)) throw lastError;
+      if (!canTryNextModel(lastError) && !(feature === 'cut' && lastError.message === 'AI_MISSING_CONTENT')) throw lastError;
       console.warn(`[ai-jobs] model ${model} failed; trying fallback`, lastError.message);
     } finally {
       clearTimeout(timeout);
@@ -386,6 +394,77 @@ function parseCutLabel(line) {
 
 // একই চরিত্রের ভিন্ন লেখা মেলানো: "আয়েশা (ফোনে)" -> "আয়েশা", "ফারহান" -> "ফারহান খান"
 // শুধু তখনই মেলায় যখন মূল নামটি সত্যিই আছে এবং মিলটি একটিমাত্র নামের সঙ্গে
+// Cut: AI-এর চাঙ্ক ফলাফল যাচাই। কোনো লাইন বাদ পড়লে বা বাংলার মধ্যে বিদেশি অক্ষর ঢুকলে null-এর বদলে সমস্যার নাম ফেরত দেয়
+function cutWords(text) {
+  return String(text || '')
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function validateCutChunk(source, output) {
+  const outWords = cutWords(output);
+  const outSet = new Set(outWords);
+  const outBigrams = new Set();
+  for (let i = 0; i < outWords.length - 1; i++) outBigrams.add(outWords[i] + '\u0001' + outWords[i + 1]);
+
+  // ১) বাংলার মধ্যে ল্যাটিন/আরবি/সিরিলিক অক্ষর (যেমন "মেheক", "পারو") যা মূল লেখায় নেই
+  const sourceText = String(source || '');
+  const foreign = String(output || '').match(/[A-Za-zЀ-ӿ؀-ۿ]+/g) || [];
+  for (const token of foreign) {
+    if (!sourceText.includes(token)) return 'FOREIGN_CHARS';
+  }
+
+  // ২) মূল লেখার প্রতিটি লাইন ফলাফলে আছে কিনা
+  let total = 0;
+  let found = 0;
+  const srcCount = new Map();
+
+  for (const rawLine of sourceText.split(/\n+/)) {
+    const line = rawLine.trim();
+    if (!line || /^(#|শিরোনাম)/.test(line)) continue;
+
+    const label = parseCutLabel(line);
+    const words = cutWords(label ? label.rest : line);
+    if (!words.length) continue;
+
+    for (const w of words) srcCount.set(w, (srcCount.get(w) || 0) + 1);
+
+    if (words.length >= 4) {
+      let hit = 0;
+      for (let i = 0; i < words.length - 1; i++) {
+        if (outBigrams.has(words[i] + '\u0001' + words[i + 1])) hit++;
+      }
+      if (hit / (words.length - 1) < 0.5) return 'LINE_MISSING';
+    }
+  }
+
+  // ৩) সামগ্রিক শব্দ-মিল
+  const outCount = new Map();
+  for (const w of outWords) outCount.set(w, (outCount.get(w) || 0) + 1);
+  for (const [w, n] of srcCount) {
+    total += n;
+    found += Math.min(n, outCount.get(w) || 0);
+  }
+  if (total && found / total < 0.95) return 'WORDS_MISSING';
+
+  return null;
+}
+
+// গল্পে যে ক্রমে নাম-লেবেল প্রথম এসেছে (লেবেল না থাকলে খালি; তখন AI-এর ক্রম থাকে)
+function extractCutOrderHint(chunks) {
+  const names = [];
+  for (const chunk of chunks) {
+    for (const rawLine of String(chunk?.text || '').split('\n')) {
+      const line = rawLine.trim();
+      if (!line || /^(#|শিরোনাম)/.test(line)) continue;
+      const label = parseCutLabel(line);
+      if (label && !names.includes(label.name)) names.push(label.name);
+    }
+  }
+  return names;
+}
+
 function buildCutCanon(known) {
   const names = [...known];
   const map = new Map();
@@ -411,12 +490,12 @@ function buildCutCanon(known) {
   return map;
 }
 
-function mergeCutResults(chunkResults) {
+function mergeCutResults(chunkResults, orderHint = []) {
   const header = [];
   const groups = new Map();
   let current = null;
 
-  const known = new Set();
+  const known = new Set(orderHint);
   for (const result of chunkResults) {
     for (const raw of String(result || '').split('\n')) {
       const lb = parseCutLabel(raw.trim());
@@ -476,8 +555,18 @@ function mergeCutResults(chunkResults) {
   const out = [];
   if (header.length) out.push(header.join('\n'));
 
-  for (const [name, items] of groups) {
-    for (const item of items) out.push(`${name}: ${item}`);
+  const hintIndex = new Map();
+  for (const n of orderHint) {
+    const c = canon.get(n) || n;
+    if (!hintIndex.has(c)) hintIndex.set(c, hintIndex.size);
+  }
+
+  const ordered = [...groups.keys()]
+    .map((name, i) => ({ name, i, h: hintIndex.has(name) ? hintIndex.get(name) : Infinity }))
+    .sort((a, b) => (a.h === b.h ? a.i - b.i : (a.h < b.h ? -1 : 1)));
+
+  for (const { name } of ordered) {
+    for (const item of groups.get(name)) out.push(`${name}: ${item}`);
   }
 
   return out.join('\n\n').trim();
@@ -718,7 +807,14 @@ export default async function handler(req, res) {
         result = chunks.map(x => x.result).join('\n\n').trim();
       } else {
         try {
-          result = mergeCutResults(chunks.map(x => x.result));
+          result = mergeCutResults(chunks.map(x => x.result), extractCutOrderHint(chunks));
+
+          // শিরোনাম AI বাদ দিলে সবার উপরে ফিরিয়ে আনা
+          const titleLine = String(chunks[0]?.text || '').trim().split('\n')[0].trim();
+          if (/^(#|শিরোনাম)/.test(titleLine)) {
+            const titleBody = titleLine.replace(/^শিরোনাম\s*[:ঃ：]?\s*/, '').trim();
+            if (titleBody && !result.includes(titleBody)) result = titleLine + '\n\n' + result;
+          }
         } catch (mergeError) {
           console.error('[ai-jobs] cut merge failed, using plain join', mergeError);
           result = '';
