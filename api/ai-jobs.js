@@ -135,6 +135,9 @@ async function gemini(text, feature, mode = 'chunk') {
 
   let lastError;
 
+  const overloaded = e => [429, 503].includes(Number(e?.status));
+
+  for (let round = 0; round < 3; round++) {
   for (const model of CUT_MODELS) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), feature === 'cut' ? (CUT_MODEL_TIMEOUTS[model] || CUT_MODEL_TIMEOUT) : CUT_MODEL_TIMEOUT);
@@ -180,11 +183,20 @@ async function gemini(text, feature, mode = 'chunk') {
       return out;
     } catch (e) {
       lastError = e.name === 'AbortError' ? new Error('AI_TIMEOUT') : e;
-      if (!canTryNextModel(lastError) && !(feature === 'cut' && lastError.message === 'AI_MISSING_CONTENT')) throw lastError;
+      if (!canTryNextModel(lastError) && !(feature === 'cut' && (lastError.message === 'AI_MISSING_CONTENT' || Number(lastError.status) === 429))) throw lastError;
       console.warn(`[ai-jobs] model ${model} failed; trying fallback`, lastError.message);
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+    // Gemini "high demand" (503/429): তিনটি মডেলই ব্যস্ত থাকলে একটু অপেক্ষা করে আবার চেষ্টা (শুধু Cut)
+    if (feature === 'cut' && round < 2 && overloaded(lastError)) {
+      console.warn(`[ai-jobs] all models busy; retrying in ${2 * (round + 1)}s`);
+      await new Promise(resolve => setTimeout(resolve, 2000 * (round + 1)));
+      continue;
+    }
+    break;
   }
 
   throw lastError || new Error('AI_ERROR');
