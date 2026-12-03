@@ -2,10 +2,12 @@ import crypto from 'node:crypto';
 import { db, json, method, deviceId, activePremium, wordCount, FieldValue } from '../lib/server.js';
 
 const MAX_WORDS = 15000;
-const CHUNK_WORDS = 1000;
+const CHUNK_WORDS = 600;
 const MODIFY_CHUNK_WORDS = 1000;
 const CUT_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 const CUT_MODEL_TIMEOUT = 20000;
+// শেষ মডেল (থিংকিং সহ) ধীর, তাই Cut-এ তাকে বেশি সময় দেওয়া হয়
+const CUT_MODEL_TIMEOUTS = { 'gemini-3.8-flash': 45000 };
 const CUT_THINKING_LEVELS = {
   'gemini-3.1-flash-lite': 'MINIMAL',
   'gemini-3.5-flash-lite': 'MINIMAL',
@@ -135,7 +137,7 @@ async function gemini(text, feature, mode = 'chunk') {
 
   for (const model of CUT_MODELS) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), CUT_MODEL_TIMEOUT);
+    const timeout = setTimeout(() => controller.abort(), feature === 'cut' ? (CUT_MODEL_TIMEOUTS[model] || CUT_MODEL_TIMEOUT) : CUT_MODEL_TIMEOUT);
 
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
