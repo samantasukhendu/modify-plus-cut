@@ -364,88 +364,6 @@ async function buildModifyContinuityContext(ref, index) {
   return parts.join('\n\n');
 }
 
-// Cut: সব অংশের ফলাফল কোড দিয়ে একত্র করা (AI কল ছাড়া, তাই বড় গল্পেও টাইমআউট হয় না)
-function normalizeCutLabel(raw) {
-  return String(raw || '')
-    .replace(/[*#_`]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function parseCutLabel(line) {
-  const m = line.match(/^\s*(?:#+\s*)?(?:\*\*)?([^:：\n]{1,40}?)(?:\*\*)?\s*[:：]\s*(.*)$/);
-  if (!m) return null;
-
-  const name = normalizeCutLabel(m[1]);
-  if (!name) return null;
-  if (/[।!?,.“”"‘’'()]/.test(name)) return null;
-  if (name.split(' ').length > 4) return null;
-
-  return { name, rest: m[2].trim() };
-}
-
-function mergeCutResults(chunkResults) {
-  const header = [];
-  const groups = new Map();
-  let current = null;
-
-  for (const result of chunkResults) {
-    const lines = String(result || '').split('\n');
-    let entry = null;
-
-    const flush = () => {
-      if (!entry) return;
-      const text = entry.lines.join(' ').trim();
-      if (text) entry.group.push(text);
-      entry = null;
-    };
-
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-
-      if (!line) {
-        flush();
-        continue;
-      }
-
-      if (/^#/.test(line) && !parseCutLabel(line)) {
-        flush();
-        header.push(line);
-        continue;
-      }
-
-      const label = parseCutLabel(line);
-
-      if (label) {
-        flush();
-        if (!groups.has(label.name)) groups.set(label.name, []);
-        current = label.name;
-        entry = { group: groups.get(current), lines: label.rest ? [label.rest] : [] };
-        continue;
-      }
-
-      if (entry) {
-        entry.lines.push(line);
-      } else if (current) {
-        entry = { group: groups.get(current), lines: [line] };
-      } else {
-        header.push(line);
-      }
-    }
-
-    flush();
-  }
-
-  const out = [];
-  if (header.length) out.push(header.join('\n'));
-
-  for (const [name, items] of groups) {
-    for (const item of items) out.push(`${name}: ${item}`);
-  }
-
-  return out.join('\n\n').trim();
-}
-
 function jobRef(d, id) {
   return d.collection('aiJobs').doc(id);
 }
@@ -680,13 +598,7 @@ export default async function handler(req, res) {
       if (data.feature === 'modify') {
         result = chunks.map(x => x.result).join('\n\n').trim();
       } else {
-        try {
-          result = mergeCutResults(chunks.map(x => x.result));
-        } catch (mergeError) {
-          console.error('[ai-jobs] cut merge failed, using plain join', mergeError);
-          result = '';
-        }
-        if (!result) result = chunks.map(x => x.result).join('\n\n').trim();
+        result = await gemini(chunks.map(x => x.result).join('\n\n--- অংশ ---\n\n'), 'cut', 'aggregate');
       }
 
       const userRef = d.collection('users').doc(device);
