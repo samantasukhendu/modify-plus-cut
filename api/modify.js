@@ -2,10 +2,11 @@ import crypto from 'node:crypto';
 import { db, json, method, deviceId, activePremium, wordCount, FieldValue } from '../lib/server.js';
 
 const MAX_WORDS = 20000;
+const CHUNK_WORDS = 1000;
 const MODIFY_CHUNK_WORDS = 1000;
-const MODIFY_JOB_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
-const MODIFY_JOB_TIMEOUT = 20000;
-const MODIFY_JOB_THINKING_LEVELS = {
+const CUT_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+const CUT_MODEL_TIMEOUT = 20000;
+const CUT_THINKING_LEVELS = {
   'gemini-3.1-flash-lite': 'MINIMAL',
   'gemini-3.5-flash-lite': 'MINIMAL',
   'gemini-3.8-flash': 'MEDIUM'
@@ -21,18 +22,31 @@ function getSystemInstruction(feature) {
 
 ১. মূল গল্প অপরিবর্তিত রাখা: গল্পের প্রতিটি শব্দ, বাক্য, সংলাপ, ঘটনা, বর্ণনা ও অনুচ্ছেদের ক্রম মূল লেখার মতোই হুবহু রাখবে। কোনো কিছু বাদ দেবে না, ছোট বা বড় করবে না, নতুন কিছু যোগ করবে না এবং নিজের মতো করে বাক্য বদলাবে না।
 ২. বানান ও যতিচিহ্ন: শুধুমাত্র স্পষ্ট বানানভুল সংশোধন করবে। প্রয়োজন অনুযায়ী কমা, দাঁড়ি, পূর্ণচ্ছেদ, প্রশ্নবোধক চিহ্ন ইত্যাদি বসাবে; কিন্তু মূল শব্দ বা বাক্যের গঠন পরিবর্তন করবে না।
-৩. কথকের পরিচয়: গল্পের সকল বর্ণনামূলক অংশের আগে “কথক:” লিখবে। কোনো চরিত্রের সংলাপকে কথকের অংশ হিসেবে লিখবে না।পরপর যতগুলো বর্ণনামূলক অংশ আছে, মাঝখানে কোনো সংলাপ না থাকলে,সেগুলোকে ভেঙ্গে আলাদা আলাদা কথক বানাবে না।সবটা মিলিয়ে একটাই কথক ব্লক হবে।
-৪. চরিত্রের পরিচয়: প্রতিটি সংলাপের আগে সংশ্লিষ্ট চরিত্রের সঠিক নাম বসাবে। কোনো সংলাপের ঠিক আগে নাম না থাকলে গল্পের আগের ও পরের অংশ, সম্বোধন এবং প্রসঙ্গ পড়ে বক্তার নাম খুঁজে বের করবে এবং সেই নামই বসাবে। নিজের থেকে নাম বানাবে না। পুরো গল্পে নাম না পাওয়া গেলে গল্পে উল্লেখ থাকা পরিচয় লিখবে।
-৫. সংলাপ ও বর্ণনা আলাদা করা: একই বাক্যে কথকের বর্ণনা ও চরিত্রের সংলাপ থাকলে তা ভেঙে আলাদা লাইনে রাখবে। বর্ণনার আগে “কথক:” এবং সংলাপের আগে সংশ্লিষ্ট চরিত্রের নাম বসাবে। মূল গল্পে নেই এমন কোনো কথা বা আচরণ নিজে থেকে যোগ করবে না।
+৩. কথকের পরিচয় ও ধারাবাহিকতা: বর্ণনা শুরু হলে “কথক:” একবার লিখবে। এরপর সংলাপ না আসা পর্যন্ত পরপর যত বাক্য বা মূল অনুচ্ছেদই থাকুক, সেগুলো একই কথক-অংশের মধ্যে রাখবে; মাঝখানে আবার “কথক:” লিখবে না। মূল গল্পে আলাদা অনুচ্ছেদ থাকলেও একই ধারাবাহিক বর্ণনা হলে সেগুলো একটানা একই কথক অংশে যুক্ত করবে এবং প্রয়োজনমতো একটি স্পেস দিয়ে বাক্য জুড়বে।
+৪. চরিত্রের পরিচয়: প্রতিটি সংলাপের আগে সংশ্লিষ্ট চরিত্রের সঠিক নাম বসাবে। গল্পে নাম না থাকলে নিজের থেকে বানানো নাম না দিয়ে উপযুক্ত সাধারণ পরিচয় (যেমন: “অজ্ঞাত ব্যক্তি:”) ব্যবহার করবে। একই চরিত্রের নাম পুরো গল্পে একই বানানে রাখবে।
+৫. সংলাপ ও বর্ণনা আলাদা করা: একই বাক্যে কথকের বর্ণনা ও চরিত্রের সংলাপ থাকলে তা আলাদা করবে। বর্ণনার আগে “কথক:” এবং সংলাপের আগে সংশ্লিষ্ট চরিত্রের নাম বসাবে। সংলাপ শেষ হয়ে আবার বর্ণনা শুরু হলে নতুন করে “কথক:” লিখবে। মূল গল্পে নেই এমন কোনো কথা বা আচরণ যোগ করবে না।
 ৬. শিরোনাম ও পর্ব অক্ষুণ্ণ রাখা: গল্পের শিরোনাম, লেখকের নাম, পর্ব বা অধ্যায়ের নাম, নম্বর এবং শুরুতে থাকা সব “#” চিহ্ন হুবহু অপরিবর্তিত রাখবে।
 ৭. বক্তা শনাক্তকরণ: সংলাপের আগে-পরের বাক্য, কথার প্রসঙ্গ, সম্বোধন এবং বলার ক্রিয়া (বলল, শুধালো, উত্তর দিল ইত্যাদি) বিশ্লেষণ করে বক্তা নিশ্চিতভাবে শনাক্ত করবে। শুধু সংলাপের ঠিক আগে নাম না থাকলেই “কথক:” লিখবে না।
-৮. প্রথম থেকে শেষ ধারাবাহিকতা: গল্পের প্রথম লাইন থেকেই প্রতিটি বাক্য ও সংলাপ একইভাবে পরীক্ষা করবে। প্রথম লাইন সংলাপ হলে চরিত্রের নাম এবং বর্ণনা হলে “কথক:” লিখবে। কোনো লাইন বাদ দেওয়া যাবে না।
-৯. ভয়েস-ওভার ফরম্যাট ও চূড়ান্ত আউটপুট: প্রতিটি কথকের অংশ এবং চরিত্রের সংলাপের পর একটি করে ফাঁকা লাইন রাখবে। শুধু সাজানো সম্পূর্ণ গল্পটি ফেরত দেবে; কোনো ভূমিকা, ব্যাখ্যা বা অতিরিক্ত মন্তব্য লিখবে না।`;
+৮. প্রথম থেকে শেষ ধারাবাহিকতা: গল্পের প্রথম লাইন থেকেই প্রতিটি বাক্য ও সংলাপ একইভাবে পরীক্ষা করবে। প্রথম লাইন সংলাপ হলে চরিত্রের নাম এবং বর্ণনা হলে “কথক:” লিখবে। কোনো লাইন বা বাক্য বাদ দেবে না।
+৯. Chunk ধারাবাহিকতা: এটি বড় গল্পের একটি অংশ হলে নিচে দেওয়া আগের অংশের চরিত্র-তালিকা ও শেষের প্রসঙ্গ অনুসরণ করবে। আগের অংশে থাকা চরিত্রের নামের বানান বদলাবে না। আগের অংশের কথক-বর্ণনা চলমান থাকলে এই অংশের শুরুতে নতুন “কথক:” দিয়ে আগের কথক অংশ ভেঙে ফেলবে না; পরবর্তী সংলাপ এলে তবেই বক্তার লেবেল বদলাবে।
+১০. ভয়েস-ওভার ফরম্যাট ও চূড়ান্ত আউটপুট: প্রতিটি সম্পূর্ণ কথক-অংশ এবং প্রতিটি চরিত্রের সংলাপের পর একটি ফাঁকা লাইন রাখবে। একই কথক-অংশের ভেতরে আলাদা অনুচ্ছেদের জন্য নতুন লেবেল বা অপ্রয়োজনীয় ফাঁকা লাইন দেবে না। শুধু সাজানো সম্পূর্ণ অংশটি ফেরত দেবে; কোনো ভূমিকা, ব্যাখ্যা বা অতিরিক্ত মন্তব্য লিখবে না।`;
   }
 
+  return `তুমি Modify Plus Cut-এর বাংলা গল্পের সংলাপ আলাদা করার সহকারী। ব্যবহারকারীর দেওয়া গল্প থেকে সব চরিত্রের সংলাপ নির্ভুলভাবে আলাদা করে সাজাবে। নিচের নিয়মগুলো কঠোরভাবে মানবে:
+
+১. প্রথমে গল্পের শুরু থেকে শেষ পর্যন্ত সব চরিত্র শনাক্ত করবে।
+২. একজন চরিত্রের গল্পের যেখানেই সংলাপ থাকুক, সেই চরিত্রের সব সংলাপ এক জায়গায় ধারাবাহিকভাবে একত্র করবে। এরপর পরের চরিত্রের সব সংলাপ একইভাবে সাজাবে। কোনো সংলাপ বাদ যাবে না।
+৩. প্রতিটি সংলাপের আগে সংশ্লিষ্ট চরিত্রের নাম লিখবে।
+৪. কথকের বর্ণনা সংলাপের সঙ্গে মেশাবে না। সব বর্ণনামূলক অংশ “কথক:” নামে আলাদা বিভাগে রাখবে।
+৫. মূল সংলাপ ও বর্ণনার শব্দ, বাক্য, অর্থ বা ভাষা পরিবর্তন করবে না। বানান সংশোধন, পুনর্লিখন, সংক্ষিপ্তকরণ বা নতুন সংলাপ যোগ করবে না।
+৬. একই চরিত্রের সংলাপগুলো গল্পে যে ক্রমে এসেছে, সেই ক্রম বজায় রাখবে। চরিত্রগুলোর বিভাগ সাজানোর সময় প্রথম যে চরিত্রের সংলাপ এসেছে তাকে আগে রাখবে; এরপর প্রথম উপস্থিতির ক্রম অনুসরণ করবে।
+৭. গল্পের শিরোনাম, লেখকের নাম এবং পর্ব/অধ্যায়ের নাম ও নম্বর অক্ষত রাখবে। এগুলোকে কোনো চরিত্রের সংলাপ হিসেবে ধরবে না।
+৮. প্রতিটি সংলাপ/বর্ণনার অংশের পর একটি ফাঁকা লাইন দেবে, যাতে মানুষ সহজে ভয়েস-ওভার করতে পারেন।
+৯. কোনো বক্তার পরিচয় নিশ্চিত না হলে নিজের থেকে চরিত্রের নাম বানাবে না; “অজ্ঞাত ব্যক্তি:” লিখবে।
+১০. শুধু সাজানো সম্পূর্ণ ফলাফল দেবে। কোনো ভূমিকা, ব্যাখ্যা, মন্তব্য, সারাংশ বা অতিরিক্ত নির্দেশনা লিখবে না।`;
 }
 
-function splitStory(text, maxWords = MODIFY_CHUNK_WORDS) {
+function splitStory(text, maxWords = CHUNK_WORDS) {
   const paragraphs = String(text).split(/\n\s*\n/);
   const chunks = [];
   let current = '';
@@ -91,7 +105,7 @@ function balanceCode(user, feature, words) {
 }
 
 function usageError(res, code, feature) {
-  const n = 'Modify';
+  const n = feature === 'modify' ? 'Modify' : 'Cut';
   const messages = {
     PREMIUM_BALANCE_TOO_LOW: `আপনার অবশিষ্ট প্রিমিয়াম ${n} ক্রেডিট দিয়ে এত বড় কাজ করা সম্ভব হচ্ছে না। কম শব্দ দিয়ে আবার চেষ্টা করুন অথবা নতুন প্যাকেজ নিন।`,
     PREMIUM_BALANCE_EMPTY: `আপনার প্রিমিয়াম ${n} ক্রেডিট শেষ হয়ে গেছে। নতুন Premium প্যাকেজ নিন।`,
@@ -104,17 +118,26 @@ function usageError(res, code, feature) {
   return json(res, status, { code, error: messages[code] || 'একটি সমস্যা হয়েছে।' });
 }
 
-async function gemini(text, feature, mode = 'chunk') {
+async function gemini(text, feature, mode = 'chunk', continuityContext = '') {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('AI_NOT_CONFIGURED');
 
   let system = getSystemInstruction(feature);
+  if (continuityContext) system += `\n\n${continuityContext}`;
+
+  if (feature === 'cut' && mode === 'chunk') {
+    system += '\n\nগুরুত্বপূর্ণ: এটি সম্পূর্ণ গল্পের একটি অংশ। এই অংশে যত চরিত্র/কথক অংশ আছে সেগুলোই সাজাও। কোনো চরিত্র বা ঘটনা এই অংশে না থাকলে কল্পনা করবে না। পরে সব অংশ একত্রে বৈশ্বিকভাবে সাজানো হবে।';
+  }
+
+  if (feature === 'cut' && mode === 'aggregate') {
+    system += '\n\nএটি বিভিন্ন অংশের মধ্যবর্তী ফলাফল। সব অংশ মিলিয়ে একই চরিত্রের সংলাপ এক জায়গায় একত্র করো। চরিত্রের প্রথম উপস্থিতির ক্রম এবং প্রতিটি চরিত্রের সংলাপের মূল ক্রম বজায় রাখো।';
+  }
 
   let lastError;
 
-  for (const model of MODIFY_JOB_MODELS) {
+  for (const model of CUT_MODELS) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), MODIFY_JOB_TIMEOUT);
+    const timeout = setTimeout(() => controller.abort(), CUT_MODEL_TIMEOUT);
 
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
@@ -127,7 +150,7 @@ async function gemini(text, feature, mode = 'chunk') {
           generationConfig: {
             temperature: 0.1,
             maxOutputTokens: 32768,
-            thinkingConfig: { thinkingLevel: MODIFY_JOB_THINKING_LEVELS[model] }
+            thinkingConfig: { thinkingLevel: CUT_THINKING_LEVELS[model] }
           }
         })
       });
@@ -159,11 +182,11 @@ async function gemini(text, feature, mode = 'chunk') {
   throw lastError || new Error('AI_ERROR');
 }
 
-async function geminiStreamToResponse(text, feature, res) {
+async function geminiStreamToResponse(text, feature, res, continuityContext = '') {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('AI_NOT_CONFIGURED');
 
-  const system = getSystemInstruction(feature);
+  const system = getSystemInstruction(feature) + (continuityContext ? `\n\n${continuityContext}` : '');
   const MODIFY_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
   const PER_MODEL_TIMEOUT = 20000;
 
@@ -297,8 +320,60 @@ async function getJob(d, id, device) {
   const ref = jobRef(d, id);
   const s = await ref.get();
 
-  if (!s.exists || s.data().deviceId !== device || s.data().feature !== 'modify') return null;
+  if (!s.exists || s.data().deviceId !== device) return null;
   return { ref, data: s.data() };
+}
+
+// আগের Chunk-এর সম্পন্ন ফল থেকে চরিত্রের নাম ও কথকের শেষ প্রসঙ্গ পরের Chunk-এ পাঠায়।
+async function getModifyChunkContext(jobRefDoc, index) {
+  if (index <= 0) return '';
+
+  const snap = await jobRefDoc.collection('chunks').where('index', '<', index).orderBy('index').get();
+  const rows = snap.docs.map(doc => doc.data()).sort((a, b) => a.index - b.index);
+  const completed = rows.filter(row => row.status === 'completed' && row.result);
+  const names = new Set();
+
+  for (const row of completed) {
+    for (const match of String(row.result).matchAll(/^([^\n:：]{1,50})[:：]/gm)) {
+      const label = match[1].trim();
+      if (label && label !== 'কথক' && !label.startsWith('#')) names.add(label);
+    }
+  }
+
+  const previousResult = completed.length ? String(completed[completed.length - 1].result).slice(-2200) : '';
+  const previousSource = rows.length ? String(rows[rows.length - 1].text || '').slice(-1200) : '';
+
+  return `আগের অংশের ধারাবাহিকতা (শুধু রেফারেন্স, এই লেখা আবার আউটপুটে লিখবে না):
+আগে শনাক্ত চরিত্রের নাম: ${[...names].join(', ') || 'এখনও নির্ধারিত হয়নি'}
+আগের সম্পন্ন অংশের শেষ আউটপুট:
+${previousResult || '(আগের ফল এখনো সম্পন্ন হয়নি)'}
+আগের মূল অংশের শেষ প্রসঙ্গ:
+${previousSource || '(নেই)'}
+এই তথ্য ধরে একই চরিত্রের নাম ও বর্ণনার ধারাবাহিকতা বজায় রাখবে।`;
+}
+
+// Chunk জোড়া লাগানোর সময় পাশাপাশি থাকা কথক অংশের পুনরাবৃত্ত লেবেল সরায়।
+function mergeModifyChunks(chunks) {
+  let output = '';
+  let lastLabel = '';
+
+  for (const chunk of chunks) {
+    let part = String(chunk || '').trim();
+    if (!part) continue;
+
+    const firstLabel = part.match(/^(কথক|[^\n:：]{1,50})[:：]/)?.[1] || '';
+    if (output && lastLabel === 'কথক' && firstLabel === 'কথক') {
+      part = part.replace(/^কথক[:：]\s*/, '');
+      output = output.replace(/\s+$/, '') + ' ' + part;
+    } else {
+      output += (output ? '\n\n' : '') + part;
+    }
+
+    const labels = [...part.matchAll(/(?:^|\n)(কথক|[^\n:：]{1,50})[:：]/g)];
+    if (labels.length) lastLabel = labels[labels.length - 1][1].trim();
+  }
+
+  return output.trim();
 }
 
 export default async function handler(req, res) {
@@ -344,7 +419,7 @@ export default async function handler(req, res) {
       const code = balanceCode(user, feature, words);
       if (code) return usageError(res, code, feature);
 
-      const chunks = splitStory(text, MODIFY_CHUNK_WORDS);
+      const chunks = splitStory(text, feature === 'modify' ? MODIFY_CHUNK_WORDS : CHUNK_WORDS);
       if (!chunks.length) return json(res, 400, { error: 'গল্প ভাগ করা যায়নি।' });
 
       const id = crypto.randomUUID().replaceAll('-', '');
@@ -389,6 +464,7 @@ export default async function handler(req, res) {
     if (!found) return json(res, 404, { error: 'কাজটি পাওয়া যায়নি।' });
 
     const { ref, data } = found;
+    if (data.feature !== 'modify') return json(res, 404, { error: 'কাজটি পাওয়া যায়নি।' });
     featureForError = data.feature;
 
     if (action === 'status') {
@@ -419,6 +495,10 @@ export default async function handler(req, res) {
     }
 
     if (action === 'process-stream') {
+      if (data.feature !== 'modify') {
+        return json(res, 400, { error: 'Streaming এই পরীক্ষায় শুধু Modify-এর জন্য চালু আছে।' });
+      }
+
       const index = Number(req.body.index);
       if (!Number.isInteger(index) || index < 0 || index >= data.totalChunks) {
         return json(res, 400, { error: 'Chunk নম্বর সঠিক নয়।' });
@@ -439,7 +519,8 @@ export default async function handler(req, res) {
       let result = '';
 
       try {
-        result = await geminiStreamToResponse(cs.data().text, 'modify', res);
+        const continuityContext = await getModifyChunkContext(ref, index);
+        result = await geminiStreamToResponse(cs.data().text, 'modify', res, continuityContext);
         await cr.set({ status: 'completed', result, updatedAt: FieldValue.serverTimestamp(), error: null }, { merge: true });
       } catch (e) {
         await cr.set({
@@ -483,7 +564,8 @@ export default async function handler(req, res) {
       }, { merge: true });
 
       try {
-        const result = await gemini(cs.data().text, data.feature, 'chunk');
+        const continuityContext = data.feature === 'modify' ? await getModifyChunkContext(ref, index) : '';
+        const result = await gemini(cs.data().text, data.feature, 'chunk', continuityContext);
         await cr.set({ status: 'completed', result, updatedAt: FieldValue.serverTimestamp(), error: null }, { merge: true });
       } catch (e) {
         await cr.set({
@@ -515,7 +597,11 @@ export default async function handler(req, res) {
 
       let result;
 
-      result = chunks.map(x => x.result).join('\n\n').trim();
+      if (data.feature === 'modify') {
+        result = mergeModifyChunks(chunks.map(x => x.result));
+      } else {
+        result = await gemini(chunks.map(x => x.result).join('\n\n--- অংশ ---\n\n'), 'cut', 'aggregate');
+      }
 
       const userRef = d.collection('users').doc(device);
       let chargedFrom = 'free';
