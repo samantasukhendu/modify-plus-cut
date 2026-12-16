@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import { db, json, method, deviceId, activePremium, wordCount, FieldValue } from '../lib/server.js';
 
-const MAX_WORDS = 20000;
+const MAX_WORDS = 15000;
 const CHUNK_WORDS = 1000;
+const MODIFY_CHUNK_WORDS = 1000;
 const CUT_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 const CUT_MODEL_TIMEOUT = 20000;
 const CUT_THINKING_LEVELS = {
@@ -16,6 +17,7 @@ function canTryNextModel(error) {
 }
 
 function getSystemInstruction(feature) {
+
   return `তুমি Modify Plus Cut-এর বাংলা গল্পের সংলাপ আলাদা করার সহকারী। ব্যবহারকারীর দেওয়া গল্প থেকে সব চরিত্রের সংলাপ নির্ভুলভাবে আলাদা করে সাজাবে। নিচের নিয়মগুলো কঠোরভাবে মানবে:
 
 ১. প্রথমে গল্পের শুরু থেকে শেষ পর্যন্ত সব চরিত্র শনাক্ত করবে।
@@ -89,7 +91,7 @@ function balanceCode(user, feature, words) {
 }
 
 function usageError(res, code, feature) {
-  const n = 'Cut';
+  const n = feature === 'modify' ? 'Modify' : 'Cut';
   const messages = {
     PREMIUM_BALANCE_TOO_LOW: `আপনার অবশিষ্ট প্রিমিয়াম ${n} ক্রেডিট দিয়ে এত বড় কাজ করা সম্ভব হচ্ছে না। কম শব্দ দিয়ে আবার চেষ্টা করুন অথবা নতুন প্যাকেজ নিন।`,
     PREMIUM_BALANCE_EMPTY: `আপনার প্রিমিয়াম ${n} ক্রেডিট শেষ হয়ে গেছে। নতুন Premium প্যাকেজ নিন।`,
@@ -165,6 +167,125 @@ async function gemini(text, feature, mode = 'chunk') {
   throw lastError || new Error('AI_ERROR');
 }
 
+// Cut: সব অংশের ফলাফল কোড দিয়ে একত্র করা (AI কল ছাড়া, তাই বড় গল্পেও টাইমআউট হয় না)
+function normalizeCutLabel(raw) {
+  return String(raw || '')
+    .replace(/[*#_`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseCutLabel(line) {
+  const m = line.match(/^\s*(?:#+\s*)?(?:\*\*)?([^:：\n]{1,40}?)(?:\*\*)?\s*[:：]\s*(.*)$/);
+  if (!m) return null;
+
+  const name = normalizeCutLabel(m[1]);
+  if (!name) return null;
+  if (/[।!?,.“”"‘’']/.test(name)) return null;
+  if (name.split(' ').length > 4) return null;
+
+  return { name, rest: m[2].trim() };
+}
+
+// একই চরিত্রের ভিন্ন লেখা মেলানো: "আয়েশা (ফোনে)" -> "আয়েশা", "ফারহান" -> "ফারহান খান"
+// শুধু তখনই মেলায় যখন মূল নামটি সত্যিই আছে এবং মিলটি একটিমাত্র নামের সঙ্গে
+function buildCutCanon(known) {
+  const names = [...known];
+  const map = new Map();
+  const skip = new Set(['কথক', 'অজ্ঞাত ব্যক্তি']);
+
+  for (const n of names) {
+    let t = n;
+    if (!skip.has(n)) {
+      const base = n.replace(/\s*[(（][^)）]*[)）]\s*$/, '').trim();
+      if (base && base !== n && known.has(base)) t = base;
+
+      const words = t.split(' ');
+      const longer = names.filter(o =>
+        o !== t && !skip.has(o) && !/[(（]/.test(o) &&
+        o.split(' ').length > words.length &&
+        o.split(' ').slice(0, words.length).join(' ') === t
+      );
+      if (longer.length === 1) t = longer[0];
+    }
+    map.set(n, t);
+  }
+
+  return map;
+}
+
+function mergeCutResults(chunkResults) {
+  const header = [];
+  const groups = new Map();
+  let current = null;
+
+  const known = new Set();
+  for (const result of chunkResults) {
+    for (const raw of String(result || '').split('\n')) {
+      const lb = parseCutLabel(raw.trim());
+      if (lb) known.add(lb.name);
+    }
+  }
+  const canon = buildCutCanon(known);
+
+  for (const result of chunkResults) {
+    const lines = String(result || '').split('\n');
+    let entry = null;
+
+    const flush = () => {
+      if (!entry) return;
+      const text = entry.lines.join(' ').trim();
+      if (text) entry.group.push(text);
+      entry = null;
+    };
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+
+      if (!line) {
+        flush();
+        continue;
+      }
+
+      if (/^#/.test(line) && !parseCutLabel(line)) {
+        flush();
+        header.push(line);
+        continue;
+      }
+
+      const label = parseCutLabel(line);
+
+      if (label) {
+        flush();
+        label.name = canon.get(label.name) || label.name;
+        if (!groups.has(label.name)) groups.set(label.name, []);
+        current = label.name;
+        entry = { group: groups.get(current), lines: label.rest ? [label.rest] : [] };
+        continue;
+      }
+
+      if (entry) {
+        entry.lines.push(line);
+      } else if (current) {
+        entry = { group: groups.get(current), lines: [line] };
+      } else {
+        header.push(line);
+      }
+    }
+
+    flush();
+  }
+
+  const out = [];
+  if (header.length) out.push(header.join('\n'));
+
+  for (const [name, items] of groups) {
+    for (const item of items) out.push(`${name}: ${item}`);
+  }
+
+  return out.join('\n\n').trim();
+}
+
 function jobRef(d, id) {
   return d.collection('aiJobs').doc(id);
 }
@@ -173,7 +294,7 @@ async function getJob(d, id, device) {
   const ref = jobRef(d, id);
   const s = await ref.get();
 
-  if (!s.exists || s.data().deviceId !== device || s.data().feature !== 'cut') return null;
+  if (!s.exists || s.data().deviceId !== device) return null;
   return { ref, data: s.data() };
 }
 
@@ -192,7 +313,7 @@ export default async function handler(req, res) {
       const feature = req.body.feature;
       const text = String(req.body.text || '').trim();
 
-      if (feature !== 'cut' || !text) {
+      if (!['modify', 'cut'].includes(feature) || !text) {
         return json(res, 400, { error: 'গল্প ও সঠিক অপশন দিন।' });
       }
 
@@ -201,7 +322,7 @@ export default async function handler(req, res) {
       if (words > MAX_WORDS) {
         return json(res, 413, {
           code: 'MAX_WORDS_EXCEEDED',
-          error: 'এক ক্লিকে সর্বোচ্চ ২০,০০০ শব্দ দেওয়া যাবে।',
+          error: 'এক ক্লিকে সর্বোচ্চ ১৫,০০০ শব্দ দেওয়া যাবে।',
           wordCount: words
         });
       }
@@ -220,7 +341,7 @@ export default async function handler(req, res) {
       const code = balanceCode(user, feature, words);
       if (code) return usageError(res, code, feature);
 
-      const chunks = splitStory(text, CHUNK_WORDS);
+      const chunks = splitStory(text, feature === 'modify' ? MODIFY_CHUNK_WORDS : CHUNK_WORDS);
       if (!chunks.length) return json(res, 400, { error: 'গল্প ভাগ করা যায়নি।' });
 
       const id = crypto.randomUUID().replaceAll('-', '');
@@ -294,6 +415,13 @@ export default async function handler(req, res) {
       });
     }
 
+    if (action === 'process-stream') {
+      if (data.feature !== 'modify') {
+        return json(res, 400, { error: 'Streaming এই পরীক্ষায় শুধু Modify-এর জন্য চালু আছে।' });
+      }
+
+    }
+
     if (action === 'process' || action === 'retry') {
       const index = Number(req.body.index);
       if (!Number.isInteger(index) || index < 0 || index >= data.totalChunks) {
@@ -345,7 +473,13 @@ export default async function handler(req, res) {
 
       let result;
 
-      result = await gemini(chunks.map(x => x.result).join('\n\n--- অংশ ---\n\n'), 'cut', 'aggregate');
+        try {
+          result = mergeCutResults(chunks.map(x => x.result));
+        } catch (mergeError) {
+          console.error('[ai-jobs] cut merge failed, using plain join', mergeError);
+          result = '';
+        }
+        if (!result) result = chunks.map(x => x.result).join('\n\n').trim();
 
       const userRef = d.collection('users').doc(device);
       let chargedFrom = 'free';
