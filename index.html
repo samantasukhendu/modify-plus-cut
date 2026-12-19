@@ -83,6 +83,7 @@ async function streamModifyPart(jobId,index,out){
  }
  return part.trim();
 }
+async function goToPaymentIfNoCredit(feature,words){await refreshUsage();if(!usage||usage.ownerAccess)return;const left=Number(usage[feature+(usage.premiumActive?'Premium':'Free')]||0);if(left>=words)return;alert(`আপনার ${feature==='cut'?'Cut':'Modify'} ক্রেডিট শেষ বা যথেষ্ট নেই। পেমেন্ট করতে একটি প্যাকেজ বেছে নিন।`);openPage('premium')}
 async function runAI(feature){
  const input=$(feature==='modify'?'modifyInput':'cutInput'),box=$(feature+'ResultBox'),btn=$(feature+'RunBtn');
  if(loadSaved(feature).result)return;
@@ -104,7 +105,7 @@ async function runAI(feature){
    for(let i=0;i<pending.length;i+=3){const batch=await runChunkBatch(feature,jobId,pending.slice(i,i+3),progress,started.totalChunks);if(batch.some(x=>!x.ok))throw new Error('গল্পটি সম্পূর্ণ করা যায়নি। আবার চেষ্টা করুন।');}
   }
   await finishExistingJob(feature,jobId,progress);
- }catch(e){progress.textContent=feature==='modify'?'গল্পটি সম্পূর্ণ করা যায়নি। আপনার ক্রেডিট কাটা হয়নি।':(e.message||'কাজটি সম্পন্ন করা যায়নি।');if(feature==='modify')progress.classList.add('hidden');if(jobId)localStorage.removeItem('mpc_job_'+feature);console.error('[Modify Plus Cut]',e);}
+ }catch(e){progress.textContent=feature==='modify'?'গল্পটি সম্পূর্ণ করা যায়নি। আপনার ক্রেডিট কাটা হয়নি।':(e.message||'কাজটি সম্পন্ন করা যায়নি।');if(feature==='modify')progress.classList.add('hidden');if(jobId)localStorage.removeItem('mpc_job_'+feature);console.error('[Modify Plus Cut]',e);await goToPaymentIfNoCredit(feature,words);}
  finally{setClearDisabled(feature,false);setLock(feature,!!loadSaved(feature).result);btn.textContent=feature==='modify'?'Modify Now':'Cut Now'}
 }
 let copyToastTimer;function showCopyToast(message='✓ Copied'){const toast=$('copyToast');if(!toast)return;toast.textContent=message;toast.classList.add('show');clearTimeout(copyToastTimer);copyToastTimer=setTimeout(()=>toast.classList.remove('show'),1600)}async function copyText(id){try{const text=$(id).textContent;if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(text)}else{const input=document.createElement('textarea');input.value=text;input.style.position='fixed';input.style.opacity='0';document.body.appendChild(input);input.select();const ok=document.execCommand('copy');input.remove();if(!ok)throw new Error('Copy failed')}showCopyToast()}catch{showCopyToast('Copy failed')}}async function shareText(id){const text=$(id).textContent;try{if(navigator.share)await navigator.share({title:'Modify Plus Cut',text});else await navigator.clipboard.writeText(text)}catch{}}
