@@ -21,13 +21,16 @@ function getSystemInstruction(feature) {
 
 ১. মূল গল্প অপরিবর্তিত রাখা: গল্পের প্রতিটি শব্দ, বাক্য, সংলাপ, ঘটনা, বর্ণনা ও অনুচ্ছেদের ক্রম মূল লেখার মতোই হুবহু রাখবে। কোনো কিছু বাদ দেবে না, ছোট বা বড় করবে না, নতুন কিছু যোগ করবে না এবং নিজের মতো করে বাক্য বদলাবে না।
 ২. বানান ও যতিচিহ্ন: শুধুমাত্র স্পষ্ট বানানভুল সংশোধন করবে। প্রয়োজন অনুযায়ী কমা, দাঁড়ি, পূর্ণচ্ছেদ, প্রশ্নবোধক চিহ্ন ইত্যাদি বসাবে; কিন্তু মূল শব্দ বা বাক্যের গঠন পরিবর্তন করবে না।
-৩. কথকের পরিচয়: গল্পের সকল বর্ণনামূলক অংশের আগে “কথক:” লিখবে। কোনো চরিত্রের সংলাপকে কথকের অংশ হিসেবে লিখবে না।পরপর যতগুলো বর্ণনামূলক অংশ আছে, মাঝখানে কোনো সংলাপ না থাকলে,সেগুলোকে ভেঙ্গে আলাদা আলাদা কথক বানাবে না।সবটা মিলিয়ে একটাই কথক ব্লক হবে।
+৩. কথকের পরিচয়: গল্পের সকল বর্ণনামূলক অংশের আগে “কথক:” লিখবে। কোনো চরিত্রের সংলাপকে কথকের অংশ হিসেবে লিখবে না। একই ধারাবাহিক বর্ণনার মধ্যে একাধিক বাক্য বা অনুচ্ছেদ থাকলেও মাঝখানে কোনো সংলাপ না থাকলে সব বর্ণনা একটিমাত্র “কথক:” ব্লকে রাখবে। প্রতিটি বাক্যের আগে নতুন করে “কথক:” লিখবে না।
 ৪. চরিত্রের পরিচয়: প্রতিটি সংলাপের আগে সংশ্লিষ্ট চরিত্রের সঠিক নাম বসাবে। কোনো সংলাপের ঠিক আগে নাম না থাকলে গল্পের আগের ও পরের অংশ, সম্বোধন এবং প্রসঙ্গ পড়ে বক্তার নাম খুঁজে বের করবে এবং সেই নামই বসাবে। নিজের থেকে নাম বানাবে না। পুরো গল্পে নাম না পাওয়া গেলে গল্পে উল্লেখ থাকা পরিচয় লিখবে।
 ৫. সংলাপ ও বর্ণনা আলাদা করা: একই বাক্যে কথকের বর্ণনা ও চরিত্রের সংলাপ থাকলে তা ভেঙে আলাদা লাইনে রাখবে। বর্ণনার আগে “কথক:” এবং সংলাপের আগে সংশ্লিষ্ট চরিত্রের নাম বসাবে। মূল গল্পে নেই এমন কোনো কথা বা আচরণ নিজে থেকে যোগ করবে না।
 ৬. শিরোনাম ও পর্ব অক্ষুণ্ণ রাখা: গল্পের শিরোনাম, লেখকের নাম, পর্ব বা অধ্যায়ের নাম, নম্বর এবং শুরুতে থাকা সব “#” চিহ্ন হুবহু অপরিবর্তিত রাখবে।
 ৭. বক্তা শনাক্তকরণ: সংলাপের আগে-পরের বাক্য, কথার প্রসঙ্গ, সম্বোধন এবং বলার ক্রিয়া (বলল, শুধালো, উত্তর দিল ইত্যাদি) বিশ্লেষণ করে বক্তা নিশ্চিতভাবে শনাক্ত করবে। শুধু সংলাপের ঠিক আগে নাম না থাকলেই “কথক:” লিখবে না।
 ৮. প্রথম থেকে শেষ ধারাবাহিকতা: গল্পের প্রথম লাইন থেকেই প্রতিটি বাক্য ও সংলাপ একইভাবে পরীক্ষা করবে। প্রথম লাইন সংলাপ হলে চরিত্রের নাম এবং বর্ণনা হলে “কথক:” লিখবে। কোনো লাইন বাদ দেওয়া যাবে না।
-৯. ভয়েস-ওভার ফরম্যাট ও চূড়ান্ত আউটপুট: প্রতিটি কথকের অংশ এবং চরিত্রের সংলাপের পর একটি করে ফাঁকা লাইন রাখবে। শুধু সাজানো সম্পূর্ণ গল্পটি ফেরত দেবে; কোনো ভূমিকা, ব্যাখ্যা বা অতিরিক্ত মন্তব্য লিখবে না।`;
+৯. ভয়েস-ওভার ফরম্যাট ও চূড়ান্ত আউটপুট: প্রতিটি কথকের ব্লক এবং চরিত্রের সংলাপের পর একটি করে ফাঁকা লাইন রাখবে। একই কথকের ধারাবাহিক বর্ণনাকে এক ব্লকে যুক্ত করবে।
+১০. কোনো সংক্ষিপ্তকরণ নয়: ইনপুটের প্রতিটি বাক্য, বর্ণনা, সংলাপ, প্রতিক্রিয়া, নাম, সম্পর্ক, স্থান, সংখ্যা ও ঘটনা আউটপুটে থাকতে হবে। শুধু বক্তার নাম/“কথক:” লেবেল এবং প্রয়োজনীয় যতিচিহ্ন যোগ করা যাবে। কোনো বাক্য বাদ পড়েছে মনে হলে অনুমান করে নতুন বাক্য লিখবে না; ইনপুটের বাক্যটিই অক্ষুণ্ণ রাখবে।
+১১. Chunk-এর সীমা: ইনপুটে “আগের অংশের প্রসঙ্গ” বা “পরের অংশের প্রসঙ্গ” থাকলে সেগুলো শুধু চরিত্র ও বক্তা শনাক্ত করার জন্য ব্যবহার করবে। ওই প্রসঙ্গের কোনো লেখা বর্তমান আউটপুটে পুনরায় লিখবে না। শুধু “বর্তমান অংশ” সাজিয়ে ফেরত দেবে।
+১২. শব্দসংখ্যা বাড়ানোর চেষ্টা করবে না। লেবেল যোগ করার ফলে যতটা স্বাভাবিকভাবে বাড়ে ততটাই হবে; গল্পের শব্দ বাড়ানো বা কমানো যাবে না। শুধু সাজানো বর্তমান অংশ ফেরত দেবে; কোনো ব্যাখ্যা নয়।`;
   }
 
 }
@@ -74,6 +77,66 @@ function splitStory(text, maxWords = MODIFY_CHUNK_WORDS) {
 
   push();
   return chunks;
+}
+
+function buildChunkInput(chunk, previous = '', next = '') {
+  return `নিচে তিনটি অংশ দেওয়া হলো। শুধু “বর্তমান অংশ” সম্পাদনা করবে।
+
+আগের অংশের প্রসঙ্গ (শুধু ধারাবাহিকতা ও বক্তা শনাক্ত করার জন্য; আউটপুটে লিখবে না):
+${previous || '(নেই)'}
+
+বর্তমান অংশ (এটুকুই সম্পাদনা করে ফেরত দাও):
+${chunk}
+
+পরের অংশের প্রসঙ্গ (শুধু ধারাবাহিকতা ও বক্তা শনাক্ত করার জন্য; আউটপুটে লিখবে না):
+${next || '(নেই)'}`;
+}
+
+function mergeConsecutiveNarratorBlocks(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  const out = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (out.length && out[out.length - 1] !== '') out.push('');
+      continue;
+    }
+    const narrator = line.match(/^কথক\s*:\s*(.*)$/);
+    if (narrator) {
+      let previousIndex = out.length - 1;
+      while (previousIndex >= 0 && out[previousIndex] === '') previousIndex--;
+      if (previousIndex >= 0 && /^কথক\s*:/.test(out[previousIndex])) {
+        out[previousIndex] += ' ' + narrator[1].trim();
+      } else {
+        out.push('কথক: ' + narrator[1].trim());
+      }
+    } else {
+      out.push(line);
+    }
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function sourceWordCoverage(source, output) {
+  const clean = value => String(value || '')
+    .normalize('NFC')
+    .replace(/^\s*[^\n:]{1,60}:\s*/gm, '')
+    .toLocaleLowerCase('bn')
+    .match(/[\p{L}\p{N}]+/gu) || [];
+  const sourceWords = clean(source);
+  const outputWords = clean(output);
+  if (!sourceWords.length) return 1;
+  const counts = new Map();
+  for (const word of outputWords) counts.set(word, (counts.get(word) || 0) + 1);
+  let retained = 0;
+  for (const word of sourceWords) {
+    const count = counts.get(word) || 0;
+    if (count > 0) {
+      retained++;
+      counts.set(word, count - 1);
+    }
+  }
+  return retained / sourceWords.length;
 }
 
 function balanceCode(user, feature, words) {
@@ -354,6 +417,7 @@ export default async function handler(req, res) {
         deviceId: device,
         feature,
         inputWords: words,
+        sourceText: text,
         totalChunks: chunks.length,
         completedChunks: 0,
         failedChunks: 0,
@@ -368,6 +432,8 @@ export default async function handler(req, res) {
       chunks.forEach((chunk, i) => batch.set(ref.collection('chunks').doc(String(i).padStart(5, '0')), {
         index: i,
         text: chunk,
+        previousContext: i > 0 ? chunks[i - 1].slice(-1800) : '',
+        nextContext: i < chunks.length - 1 ? chunks[i + 1].slice(0, 1800) : '',
         status: 'pending',
         attempts: 0
       }));
@@ -439,7 +505,7 @@ export default async function handler(req, res) {
       let result = '';
 
       try {
-        result = await geminiStreamToResponse(cs.data().text, 'modify', res);
+        result = await geminiStreamToResponse(buildChunkInput(cs.data().text, cs.data().previousContext, cs.data().nextContext), 'modify', res);
         await cr.set({ status: 'completed', result, updatedAt: FieldValue.serverTimestamp(), error: null }, { merge: true });
       } catch (e) {
         await cr.set({
@@ -483,7 +549,9 @@ export default async function handler(req, res) {
       }, { merge: true });
 
       try {
-        const result = await gemini(cs.data().text, data.feature, 'chunk');
+        const chunkData = cs.data();
+        const chunkInput = data.feature === 'modify' ? buildChunkInput(chunkData.text, chunkData.previousContext, chunkData.nextContext) : chunkData.text;
+        const result = await gemini(chunkInput, data.feature, 'chunk');
         await cr.set({ status: 'completed', result, updatedAt: FieldValue.serverTimestamp(), error: null }, { merge: true });
       } catch (e) {
         await cr.set({
@@ -513,9 +581,24 @@ export default async function handler(req, res) {
         return json(res, 409, { code: 'CHUNKS_INCOMPLETE', error: 'সব অংশ সম্পন্ন হয়নি। ব্যর্থ অংশগুলো Retry করুন।' });
       }
 
-      let result;
+      const rawResult = chunks.map(x => x.result).join('\n\n').trim();
+      const result = mergeConsecutiveNarratorBlocks(rawResult);
+      const sourceSnap = await ref.get();
+      const sourceText = String(sourceSnap.data()?.sourceText || '');
+      const coverage = sourceWordCoverage(sourceText, result);
 
-      result = chunks.map(x => x.result).join('\n\n').trim();
+      if (coverage < 0.99) {
+        await ref.set({
+          status: 'needs_review',
+          contentCoverage: Number(coverage.toFixed(4)),
+          updatedAt: FieldValue.serverTimestamp()
+        }, { merge: true });
+        return json(res, 422, {
+          code: 'SOURCE_CONTENT_MISMATCH',
+          error: 'Modify ফলাফলে মূল গল্পের কিছু শব্দ বাদ পড়ার সম্ভাবনা পাওয়া গেছে। কোনো ক্রেডিট কাটা হয়নি। আবার Modify চেষ্টা করুন।',
+          contentCoverage: Number(coverage.toFixed(4))
+        });
+      }
 
       const userRef = d.collection('users').doc(device);
       let chargedFrom = 'free';
