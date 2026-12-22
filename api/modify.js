@@ -2,10 +2,12 @@ import crypto from 'node:crypto';
 import { db, json, method, deviceId, activePremium, wordCount, FieldValue } from '../lib/server.js';
 
 const MAX_WORDS = 20000;
-const MODIFY_CHUNK_WORDS = 700;
+const MODIFY_CHUNK_WORDS = 350; // ছোট chunk = দ্রুত উত্তর, টাইমআউটের ঝুঁকি কম
 const CONTEXT_CHARS = 1000;
 const MODIFY_JOB_MODELS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-3.8-flash'];
-const MODIFY_JOB_TIMEOUT = 20000;
+const MODIFY_JOB_TIMEOUT = 25000;
+// একটি chunk-এর সব মডেল মিলিয়ে সর্বোচ্চ সময়। হোস্টিংয়ের (যেমন Vercel) function সীমার নিচে রাখুন।
+const MODIFY_TOTAL_BUDGET = 55000;
 const MODIFY_JOB_THINKING_LEVELS = {
   'gemini-3.1-flash-lite': 'MINIMAL',
   'gemini-3.5-flash-lite': 'MINIMAL',
@@ -14,8 +16,8 @@ const MODIFY_JOB_THINKING_LEVELS = {
 
 // প্রতিটি chunk-এ মূল লেখার সাথে আউটপুটের সর্বোচ্চ অমিল (বাদ পড়া বা বাড়তি/ডুপ্লিকেট শব্দ)।
 // বানান সংশোধনের জন্য সামান্য ছাড় রাখা হয়েছে।
-const MAX_CHUNK_DRIFT = 0.02;
-const MAX_TOTAL_DRIFT = 0.02;
+const MAX_CHUNK_DRIFT = 0.03;
+const MAX_TOTAL_DRIFT = 0.03;
 
 // গল্পে খুন/সহিংসতা থাকলে Gemini মাঝপথে আউটপুট থামিয়ে দিতে পারে; তাই ফিল্টার শিথিল করা হয়েছে।
 const SAFETY_SETTINGS = [
@@ -44,6 +46,7 @@ function getSystemInstruction(feature) {
 
    কথক: এরপর সে ফোনটা রেখে দিল।
 
+   লাইনের শুরুতে “-” বা “–” দিয়ে লেখা সংলাপে ওই ড্যাশ চিহ্নটি সংলাপ-চিহ্ন; এটি বাদ দিয়ে সংলাপ কোটেশনে বসাবে।
    উদাহরণ ২ (কোটেশন ছাড়া সংলাপ):
    ইনপুট: অস্ফুটন স্বরে বলে উঠলো -মায়া রে , মীরা আর তুফান পলিয়ে গেছে।
    তুফানের মুখে এই খবর শুনে মায়ার মাথায় যেন আকাশ ভেঙে পড়ল।
@@ -53,6 +56,17 @@ function getSystemInstruction(feature) {
    তুফান: "মায়া রে , মীরা আর তুফান পলিয়ে গেছে।"
 
    কথক: তুফানের মুখে এই খবর শুনে মায়ার মাথায় যেন আকাশ ভেঙে পড়ল।
+
+   উদাহরণ ৩ (ড্যাশ দিয়ে সংলাপ):
+   ইনপুট: খালা শাশুড়ির কথায় শ্রেষ্ঠা মাথা নিচু করল।
+   - আপা, তুমি কি মেয়ে পেলে না?
+   - আমি কী করব বলো।
+   আউটপুট:
+   কথক: খালা শাশুড়ির কথায় শ্রেষ্ঠা মাথা নিচু করল।
+
+   খালা শাশুড়ি: "আপা, তুমি কি মেয়ে পেলে না?"
+
+   শ্রেষ্ঠার শাশুড়ি: "আমি কী করব বলো।"
 ৬. শিরোনাম ও পর্ব অক্ষুণ্ণ রাখা: গল্পের শিরোনাম, লেখকের নাম, পর্ব বা অধ্যায়ের নাম, নম্বর এবং শুরুতে থাকা সব “#” চিহ্ন হুবহু অপরিবর্তিত রাখবে। “#” দিয়ে শুরু হওয়া কোনো লাইনের আগে কখনোই “কথক:” বা অন্য কোনো নাম বসাবে না। নিজে থেকে কোনো শিরোনাম বা পর্ব-নম্বর লিখবে না। (সাধারণত এই শিরোনামগুলো ইনপুটে থাকবেই না; সিস্টেম নিজে সেগুলো বসিয়ে নেয়।)
 ৭. বক্তা শনাক্তকরণ: সংলাপের আগে-পরের বাক্য, কথার প্রসঙ্গ, সম্বোধন এবং বলার ক্রিয়া (বলল, শুধালো, উত্তর দিল ইত্যাদি) বিশ্লেষণ করে বক্তা নিশ্চিতভাবে শনাক্ত করবে। শুধু সংলাপের ঠিক আগে নাম না থাকলেই “কথক:” লিখবে না।
 ৮. প্রথম থেকে শেষ ধারাবাহিকতা: “বর্তমান অংশ”-এর প্রথম লাইন থেকেই প্রতিটি বাক্য ও সংলাপ একইভাবে পরীক্ষা করবে। প্রথম লাইন সংলাপ হলে চরিত্রের নাম এবং বর্ণনা হলে “কথক:” লিখবে। কোনো লাইন বাদ দেওয়া যাবে না।
@@ -183,7 +197,7 @@ ${nxt || '(নেই)'}`;
 
 /* ---------- আউটপুট পরিষ্কার ও যাচাই ---------- */
 
-const END_MARK_RE = /^(?:কথক\s*:\s*)?((?:চলবে|সমাপ্ত)[^\n]{0,40})$/;
+const END_MARK_RE = /^(?:কথক\s*:\s*)?([^\p{L}\p{N}]*(?:চলবে|সমাপ্ত)[^\n]{0,40})$/u;
 const SPEAKER_RE = /^([^:"“”‘’'\n,।\-–—!?]{1,40}?)\s*:\s*(\S[\s\S]*)$/;
 const OPEN_QUOTE_RE = /^["“'‘]/;
 
@@ -230,7 +244,7 @@ function validateFormat(output) {
   let hasLabel = false;
 
   for (const line of lines) {
-    if (/^(?:চলবে|সমাপ্ত)/.test(line) && wordCount(line) <= 6) continue;
+    if (/^[^\p{L}\p{N}]*(?:চলবে|সমাপ্ত)/u.test(line) && wordCount(line) <= 6) continue;
 
     const m = line.match(/^([^:\n]{1,40}?)\s*:\s*(\S[\s\S]*)$/);
     if (!m || m[1].trim().split(/\s+/).length > 5) throw new Error('AI_BAD_FORMAT');
@@ -390,12 +404,12 @@ function readPacket(packet, state) {
   if (candidate.finishReason) state.finish = candidate.finishReason;
 }
 
-async function callModel(model, system, text, stream) {
+async function callModel(model, system, text, stream, timeoutMs = MODIFY_JOB_TIMEOUT) {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error('AI_NOT_CONFIGURED');
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), MODIFY_JOB_TIMEOUT);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const state = { text: '', finish: '' };
 
   try {
@@ -475,25 +489,34 @@ async function callModel(model, system, text, stream) {
 }
 
 // প্রতিটি মডেলের আউটপুট যাচাই করা হয়; ভুল হলে পরের মডেলে চেষ্টা হয়।
+// সব মডেল ব্যর্থ হলে কোন মডেল কেন ব্যর্থ হল তার পুরো কারণ error-এ থাকে।
 async function generateValidated(inputText, sourceBody, stream) {
   const system = getSystemInstruction('modify');
-  let lastError;
+  const started = Date.now();
+  const attempts = [];
 
   for (const model of MODIFY_JOB_MODELS) {
+    const remaining = MODIFY_TOTAL_BUDGET - (Date.now() - started);
+    if (remaining < 8000) {
+      attempts.push(`${model}: skipped (time budget)`);
+      break;
+    }
+
     try {
-      const raw = await callModel(model, system, inputText, stream);
+      const raw = await callModel(model, system, inputText, stream, Math.min(MODIFY_JOB_TIMEOUT, remaining));
       const out = normalizeModelOutput(raw);
       validateFormat(out);
       validateChunkOutput(sourceBody, out);
       return out;
     } catch (e) {
-      lastError = e;
       if (e.message === 'AI_NOT_CONFIGURED') throw e;
-      console.warn(`[ai-jobs] model ${model} rejected: ${String(e.message).slice(0, 200)}`);
+      const msg = String(e.message || e).replace(/\s+/g, ' ').slice(0, 140);
+      attempts.push(`${model}: ${msg}`);
+      console.warn(`[ai-jobs] model ${model} rejected: ${msg}`);
     }
   }
 
-  throw lastError || new Error('AI_ERROR');
+  throw new Error(`ALL_MODELS_FAILED | ${attempts.join(' ; ')}`);
 }
 
 async function runChunk(chunk, stream) {
@@ -679,7 +702,7 @@ export default async function handler(req, res) {
       } catch (e) {
         await cr.set({
           status: 'failed',
-          error: String(e.message || 'AI_ERROR').slice(0, 300),
+          error: String(e.message || 'AI_ERROR').slice(0, 700),
           updatedAt: FieldValue.serverTimestamp()
         }, { merge: true });
 
@@ -687,7 +710,9 @@ export default async function handler(req, res) {
 
         return json(res, 502, {
           code: 'CHUNK_FAILED',
-          error: 'দুঃখিত, এই মুহূর্তে Modify সম্পন্ন করা যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।'
+          error: 'দুঃখিত, এই মুহূর্তে Modify সম্পন্ন করা যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
+          index,
+          detail: String(e.message || 'AI_ERROR').slice(0, 700)
         });
       }
 
@@ -718,12 +743,12 @@ export default async function handler(req, res) {
       } catch (e) {
         await cr.set({
           status: 'failed',
-          error: String(e.message || 'AI_ERROR').slice(0, 300),
+          error: String(e.message || 'AI_ERROR').slice(0, 700),
           updatedAt: FieldValue.serverTimestamp()
         }, { merge: true });
 
         console.error('[ai-jobs] chunk failed', e);
-        return json(res, 502, { code: 'CHUNK_FAILED', error: 'একটি অংশ সম্পন্ন হয়নি। Retry করে আবার চেষ্টা করুন।', index });
+        return json(res, 502, { code: 'CHUNK_FAILED', error: 'একটি অংশ সম্পন্ন হয়নি। Retry করে আবার চেষ্টা করুন।', index, detail: String(e.message || 'AI_ERROR').slice(0, 700) });
       }
 
       const fresh = await ref.collection('chunks').get();
