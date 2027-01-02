@@ -104,120 +104,67 @@ function usageError(res, code, feature) {
   return json(res, status, { code, error: messages[code] || 'একটি সমস্যা হয়েছে।' });
 }
 
-// অফলাইন কাট: কোনো AI/ইন্টারনেট ছাড়া নিয়ম মেনে সংলাপ আলাদা করা
-const bn = s => String(s).normalize('NFC');
-const bnSet = s => new Set(bn(s).split(' '));
-
-const SPEECH_VERBS = bnSet('বলল বললো বললে বলে বললেন বলছে বলছেন বলছিল বলছিলেন বলিল বলিলেন বলেন বলেছিল বলেছিলেন বলেছে বলেছেন বলি বললাম বলতেই বলল। জিজ্ঞেস জিজ্ঞাসা শুধাল শুধালো প্রশ্ন উত্তর জবাব চিৎকার চেঁচিয়ে ডাকল ডাকলো ডাকলেন ডাকছে কহিল কহিলেন');
-const NOT_NAMES = bnSet('আর এবং কিন্তু তবে তখন তারপর তারপরে এরপর পরে আগে এবার এখন হঠাৎ আবার আস্তে ধীরে জোরে হেসে কেঁদে রেগে অবাক হয়ে করে একটু একটা এক এই সেই ওই তাই যে কি কী না হ্যাঁ শেষে সাথে সঙ্গে দিকে থেকে মুখে গলায় স্বরে কণ্ঠে মাথা নেড়ে শুনে দেখে গিয়ে এসে ফিরে উঠে বসে দাঁড়িয়ে তাকিয়ে মৃদু শান্ত গম্ভীর কথা কথাটা করল করলো করলেন দিল দিলো দিলেন');
-const PRONOUNS = bnSet('সে তিনি ও উনি ইনি আমি তুমি আপনি তারা ওরা');
-const KIN = bnSet('মা বাবা আম্মু আব্বু আম্মা আব্বা ভাই ভাইয়া আপা আপু দিদি দাদা দাদি নানা নানি চাচা চাচি কাকা কাকি মামা মামি খালা খালু ফুফু সাহেব বেগম স্যার ম্যাডাম বাবু');
-const HEADING = new RegExp(bn('^(#|পর্ব|অধ্যায়|খণ্ড|গল্পের নাম|গল্প|শিরোনাম|লেখকের নাম|লেখক|লেখিকা)(?=\\s|[:：\\-–—]|$)'));
-const QUOTE = /“([^”]*)”|"([^"]*)"|«([^»]*)»|‘([^’]*)’/g;
-
-const tokens = s => String(s).split(/[\s,;:：।.!?—–\-“”"‘’'()«»]+/).filter(Boolean);
-const hasVerb = s => tokens(s).some(t => SPEECH_VERBS.has(bn(t)));
-
-// বর্ণনার বাক্য থেকে বক্তার নাম বের করা; নিশ্চিত না হলে null
-function findSpeaker(clause) {
-  const list = tokens(clause);
-  if (!list.some(t => SPEECH_VERBS.has(bn(t)))) return null;
-
-  for (let i = 0; i < list.length; i++) {
-    const t = bn(list[i]);
-    if (PRONOUNS.has(t)) return null;
-    if (SPEECH_VERBS.has(t) || NOT_NAMES.has(t) || /কে$/.test(t)) continue;
-
-    const next = list[i + 1] ? bn(list[i + 1]) : '';
-    if (KIN.has(next)) return `${list[i]} ${list[i + 1]}`;
-    if (/(ের|র)$/.test(t) && /^(গলা|কণ্ঠ|কথা|মুখ)/.test(next)) return list[i].replace(/(ের|র)$/, '');
-    return list[i];
-  }
-
-  return null;
-}
-
-function offlineCut(text) {
-  const blocks = [];
-  const add = (name, value) => {
-    const v = value.trim();
-    if (v && /[\p{L}\p{N}]/u.test(v)) blocks.push(`${name}: ${v}`);
-  };
-  let pending = null;
-
-  for (const raw of String(text).split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-
-    // শিরোনাম, লেখক, পর্ব/অধ্যায়
-    if (HEADING.test(bn(line)) && tokens(line).length <= 8 && !/[।?!“”"]$/.test(line)) {
-      // "꞉" দেখতে কোলনের মতো, যাতে শিরোনামকে চরিত্রের নাম ধরা না হয়
-      blocks.push(`# ${line.replace(/^#+\s*/, '').replace(/[:：]/g, '꞉')}`);
-      pending = null;
-      continue;
-    }
-
-    // "নাম: সংলাপ" আকারে লেখা লাইন
-    const label = parseCutLabel(line);
-    if (label && label.rest && !hasVerb(label.name)) {
-      add(label.name, label.rest.replace(/^[“"]([^“”"]*)[”"]$/, '$1'));
-      pending = null;
-      continue;
-    }
-
-    // ড্যাশ দিয়ে শুরু হওয়া সংলাপ
-    const dash = line.match(/^[—–-]\s*(.+)$/);
-    if (dash && !/[“"]/.test(dash[1])) {
-      add(pending || 'অজ্ঞাত ব্যক্তি', dash[1]);
-      pending = null;
-      continue;
-    }
-
-    // উদ্ধৃতি চিহ্নের ভেতরের সংলাপ
-    const quotes = [...line.matchAll(QUOTE)].filter(m => {
-      const q = m.slice(1).find(x => x !== undefined);
-      // উদ্ধৃতিতে থাকা একক শব্দ বা নাম (সংলাপ নয়) বর্ণনাতেই থাকবে
-      return hasVerb(line) || m[0] === line || /[।?!,…]\s*$/.test(q) || tokens(q).length > 3;
-    });
-
-    let last = 0;
-    let previousSpeaker = null;
-
-    quotes.forEach((m, i) => {
-      const before = line.slice(last, m.index);
-      const end = m.index + m[0].length;
-      const after = line.slice(end, quotes[i + 1]?.index ?? line.length);
-
-      const beforeClause = before.trim().split(/[।?!]/).map(s => s.trim()).filter(Boolean).pop() || '';
-      const introduces = i === 0 || !/[।?!]$/.test(before.trim());
-      const afterClause = after.trim().split(/[।?!]/)[0];
-
-      const speaker =
-        (introduces && findSpeaker(beforeClause)) ||
-        findSpeaker(afterClause) ||
-        (i === 0 && !before.trim() ? pending : null) ||
-        (!hasVerb(before) && !hasVerb(after) ? previousSpeaker : null);
-
-      add('কথক', before);
-      add(speaker || 'অজ্ঞাত ব্যক্তি', m.slice(1).find(x => x !== undefined));
-      previousSpeaker = speaker;
-      last = end;
-    });
-
-    const tail = line.slice(last).replace(/^\s*[।,]\s*/, '');
-    add('কথক', tail);
-
-    // "রহিম বলল," লিখে পরের লাইনে সংলাপ থাকলে
-    pending = !quotes.length && /[,:：—–-]$/.test(line) ? findSpeaker(line) : null;
-  }
-
-  return blocks.join('\n\n');
-}
-
 async function gemini(text, feature, mode = 'chunk') {
-  const out = offlineCut(text);
-  if (!out) throw new Error('AI_INCOMPLETE');
-  return out;
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error('AI_NOT_CONFIGURED');
+
+  let system = getSystemInstruction(feature);
+
+  if (feature === 'cut' && mode === 'chunk') {
+    system += '\n\nগুরুত্বপূর্ণ: এটি সম্পূর্ণ গল্পের একটি অংশ। এই অংশে যত চরিত্র/কথক অংশ আছে সেগুলোই সাজাও। কোনো চরিত্র বা ঘটনা এই অংশে না থাকলে কল্পনা করবে না। পরে সব অংশ একত্রে বৈশ্বিকভাবে সাজানো হবে।';
+  }
+
+  if (feature === 'cut' && mode === 'aggregate') {
+    system += '\n\nএটি বিভিন্ন অংশের মধ্যবর্তী ফলাফল। সব অংশ মিলিয়ে একই চরিত্রের সংলাপ এক জায়গায় একত্র করো। চরিত্রের প্রথম উপস্থিতির ক্রম এবং প্রতিটি চরিত্রের সংলাপের মূল ক্রম বজায় রাখো।';
+  }
+
+  let lastError;
+
+  for (const model of CUT_MODELS) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), CUT_MODEL_TIMEOUT);
+
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: 'user', parts: [{ text }] }],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 32768,
+            thinkingConfig: { thinkingLevel: CUT_THINKING_LEVELS[model] }
+          }
+        })
+      });
+
+      const p = await r.json().catch(() => ({}));
+
+      if (!r.ok) {
+        const e = new Error(p.error?.message || `Gemini HTTP ${r.status}`);
+        e.status = r.status;
+        throw e;
+      }
+
+      const out = p.candidates?.[0]?.content?.parts?.map(x => x.text || '').join('').trim();
+
+      if (!out || p.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
+        throw new Error('AI_INCOMPLETE');
+      }
+
+      return out;
+    } catch (e) {
+      lastError = e.name === 'AbortError' ? new Error('AI_TIMEOUT') : e;
+      if (!canTryNextModel(lastError)) throw lastError;
+      console.warn(`[ai-jobs] model ${model} failed; trying fallback`, lastError.message);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  throw lastError || new Error('AI_ERROR');
 }
 
 // Cut: সব অংশের ফলাফল কোড দিয়ে একত্র করা (AI কল ছাড়া, তাই বড় গল্পেও টাইমআউট হয় না)
